@@ -1,4 +1,6 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import models, schemas
@@ -84,7 +86,22 @@ def update_profile(
     if payload.name is not None:
         current_user.name = payload.name
     if payload.email is not None:
-        current_user.email = payload.email
+        normalized_email = payload.email.strip().lower()
+        if normalized_email != current_user.email.lower():
+            existing = (
+                db.query(models.User)
+                .filter(
+                    func.lower(models.User.email) == normalized_email,
+                    models.User.id != current_user.id,
+                )
+                .first()
+            )
+            if existing:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="An account with this email already exists.",
+                )
+        current_user.email = normalized_email
     if payload.phone is not None:
         profile.phone = payload.phone
     if payload.location is not None:
@@ -102,16 +119,24 @@ def update_profile(
 
     if payload.skills is not None:
         profile.skills.clear()
+        db.flush()
+        seen_skill_ids: set[int] = set()
         for skill_name in payload.skills:
-            skill_name = skill_name.strip()
+            skill_name = skill_name.strip()[:100]
             if not skill_name:
                 continue
-            skill = db.query(models.Skill).filter(models.Skill.name.ilike(skill_name)).first()
+            skill = (
+                db.query(models.Skill)
+                .filter(func.lower(models.Skill.name) == skill_name.lower())
+                .first()
+            )
             if not skill:
                 skill = models.Skill(name=skill_name)
                 db.add(skill)
                 db.flush()
-            profile.skills.append(skill)
+            if skill.id not in seen_skill_ids:
+                seen_skill_ids.add(skill.id)
+                profile.skills.append(skill)
 
     if payload.education is not None:
         profile.education.clear()
@@ -132,6 +157,13 @@ def update_profile(
     # client-side before saving, but we don't trust the client value).
     profile.profile_completion = _compute_completion(profile, current_user)
 
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Update conflicted with existing account data.",
+        )
     db.refresh(profile)
     return serialize_profile(profile, current_user)

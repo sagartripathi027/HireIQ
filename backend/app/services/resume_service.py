@@ -10,8 +10,11 @@ python-docx) and swap `analyze_resume_text()` for a call to an LLM
 provider. Nothing outside this file needs to change — routers/resume.py
 only calls the two functions below.
 """
+import io
+import logging
 import re
-from typing import BinaryIO
+
+logger = logging.getLogger(__name__)
 
 # Master skill vocabulary the rule-based extractor looks for.
 # Mirrors the DEMO_JOBS skill set in the original frontend app.js plus
@@ -38,17 +41,16 @@ def extract_text(file_bytes: bytes, file_type: str) -> str:
 
     if ft == "pdf":
         try:
-            import io
             import pdfplumber
             with pdfplumber.open(io.BytesIO(file_bytes)) as pdf:
                 pages = [page.extract_text() or "" for page in pdf.pages]
             return "\n".join(pages).strip()
         except Exception:
+            logger.warning("Failed to extract text from PDF upload", exc_info=True)
             return ""
 
     if ft == "docx":
         try:
-            import io
             from docx import Document
             doc = Document(io.BytesIO(file_bytes))
             parts: list[str] = []
@@ -63,12 +65,14 @@ def extract_text(file_bytes: bytes, file_type: str) -> str:
                             parts.append(cell.text)
             return "\n".join(parts).strip()
         except Exception:
+            logger.warning("Failed to extract text from DOCX upload", exc_info=True)
             return ""
 
     # Plain-text fallback for .txt, legacy .doc (pre-2007 binary), etc.
     try:
         return file_bytes.decode("utf-8", errors="ignore").strip()
     except Exception:
+        logger.warning("Failed to decode resume upload as UTF-8", exc_info=True)
         return ""
 
 
@@ -88,22 +92,29 @@ def analyze_resume_text(text: str, target_role: str | None = None) -> dict:
             return re.search(rf"\b{re.escape(pattern)}\b", text_lower) is not None
         return pattern in text_lower
 
+    word_count = len(re.findall(r"\w+", text))
+    has_numbers = bool(re.search(r"\d", text))
     extracted = [s for s in KNOWN_SKILLS if skill_present(s)]
-    if not extracted:
-        # Last-resort guard: extraction succeeded but the document contained no
-        # recognisable skill keywords (e.g. scanned/image-only PDF with no text
-        # layer, or a very brief plain-text file). Return a minimal set so the
-        # UI is never left completely empty, but this should rarely trigger now
-        # that real PDF/DOCX extraction is in place.
-        extracted = ["JavaScript", "HTML", "CSS", "Git"]
 
-    all_skills_set = {s.lower() for s in KNOWN_SKILLS}
     extracted_set = {s.lower() for s in extracted}
     missing_pool = [s for s in KNOWN_SKILLS if s.lower() not in extracted_set]
     missing = missing_pool[:3] if missing_pool else []
 
-    word_count = len(re.findall(r"\w+", text))
-    has_numbers = bool(re.search(r"\d", text))
+    if word_count == 0:
+        score = 0
+        strengths: list[str] = []
+        recommendations = [
+            "Could not extract readable text from this file. Please upload a text-based PDF or DOCX (not a scanned image).",
+        ]
+        if target_role:
+            recommendations.append(f"Once readable, tailor your summary line to explicitly mention '{target_role}'.")
+        return {
+            "score": score,
+            "extractedSkills": [],
+            "strengths": strengths,
+            "missingSkills": missing,
+            "recommendations": recommendations,
+        }
 
     score = 50
     score += min(len(extracted) * 4, 24)
@@ -125,6 +136,8 @@ def analyze_resume_text(text: str, target_role: str | None = None) -> dict:
         "Add measurable outcomes to your last two roles (e.g. % improvement, users impacted).",
         "Include a dedicated skills section near the top for faster scanning.",
     ]
+    if not extracted:
+        recommendations.insert(0, "No recognized technical skill keywords were found. Add explicit skill names to your skills section.")
     if missing:
         recommendations.append(f"Consider adding experience with: {', '.join(missing)}.")
     if target_role:

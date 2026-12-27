@@ -1,11 +1,12 @@
 from fastapi import APIRouter, Depends
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app import models, schemas
 from app.database import get_db
 from app.dependencies import get_current_user
 from app.routers.jobs import _serialize_job
 from app.routers.users import _get_or_create_profile
+from app.security import ensure_utc, utc_now
 from app.services.career_service import compute_skill_gaps
 from app.services.matching_service import compute_overall_career_match
 
@@ -13,9 +14,10 @@ router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
 
 
 def _time_ago(dt) -> str:
-    import datetime
-    delta = datetime.datetime.utcnow() - dt
-    seconds = delta.total_seconds()
+    if not dt:
+        return "Just now"
+    delta = utc_now() - ensure_utc(dt)
+    seconds = max(0, delta.total_seconds())
     if seconds < 3600:
         mins = max(1, int(seconds // 60))
         return f"{mins} minute{'s' if mins != 1 else ''} ago"
@@ -31,7 +33,7 @@ def get_dashboard(current_user: models.User = Depends(get_current_user), db: Ses
     profile = _get_or_create_profile(db, current_user)
     profile_skills = [s.name for s in profile.skills]
 
-    all_jobs = db.query(models.Job).all()
+    all_jobs = db.query(models.Job).options(selectinload(models.Job.skills)).all()
     all_job_skill_lists = [[s.name for s in j.skills] for j in all_jobs]
     career_match = compute_overall_career_match(profile_skills, all_job_skill_lists)
 

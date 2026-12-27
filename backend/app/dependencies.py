@@ -27,14 +27,20 @@ def get_current_user(
     if not token:
         raise credentials_exception
 
-    email = decode_access_token(token)
+    subject = decode_access_token(token)
 
-    if not email:
+    if not subject:
+        raise credentials_exception
+
+    # Look up by immutable user ID (prevents account takeover after email changes)
+    try:
+        user_id = int(subject)
+    except (TypeError, ValueError):
         raise credentials_exception
 
     user = (
         db.query(models.User)
-        .filter(models.User.email == email)
+        .filter(models.User.id == user_id)
         .first()
     )
 

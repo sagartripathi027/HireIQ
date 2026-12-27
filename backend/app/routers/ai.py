@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app import models, schemas
 from app.database import get_db
@@ -16,7 +16,7 @@ def get_recommendations(current_user: models.User = Depends(get_current_user), d
     profile = _get_or_create_profile(db, current_user)
     profile_skills = [s.name for s in profile.skills]
 
-    all_jobs = db.query(models.Job).all()
+    all_jobs = db.query(models.Job).options(selectinload(models.Job.skills)).all()
     saved_ids = {s.job_id for s in db.query(models.SavedJob).filter(models.SavedJob.user_id == current_user.id)}
     applied_ids = {a.job_id for a in db.query(models.JobApplication).filter(models.JobApplication.user_id == current_user.id)}
 

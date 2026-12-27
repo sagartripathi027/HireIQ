@@ -1,12 +1,15 @@
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy.orm import Session
+from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, selectinload
 
 from app import models, schemas
 from app.database import get_db
 from app.dependencies import get_current_user
 from app.routers.users import _get_or_create_profile
+from app.security import ensure_utc, utc_now
 from app.services.matching_service import compute_match_score
 
 router = APIRouter(prefix="/api/jobs", tags=["jobs"])
@@ -15,8 +18,9 @@ router = APIRouter(prefix="/api/jobs", tags=["jobs"])
 def _posted_label(job: models.Job) -> str:
     """Reconstructs the "2 days ago" style label jobs.html expects, from
     the stored posted_at timestamp."""
-    import datetime
-    delta = datetime.datetime.utcnow() - job.posted_at
+    if not job.posted_at:
+        return "Today"
+    delta = utc_now() - ensure_utc(job.posted_at)
     days = delta.days
     if days <= 0:
         return "Today"
@@ -48,37 +52,38 @@ def _serialize_job(job: models.Job, profile_skills: list[str], saved_ids: set[in
 
 @router.get("", response_model=list[schemas.JobOut])
 def list_jobs(
-    query: Optional[str] = Query(None),
-    location: Optional[str] = Query(None),
-    experience: Optional[str] = Query(None),
-    type: Optional[str] = Query(None),
-    skill: Optional[str] = Query(None),
-    sort: Optional[str] = Query(None),  # "match" | "recent"
-    limit: Optional[int] = Query(None),
+    query: Optional[str] = Query(None, max_length=120),
+    location: Optional[str] = Query(None, max_length=120),
+    experience: Optional[str] = Query(None, max_length=30),
+    type: Optional[str] = Query(None, max_length=30),
+    skill: Optional[str] = Query(None, max_length=100),
+    sort: Optional[Literal["match", "recent"]] = Query(None),
+    limit: Optional[int] = Query(None, ge=1, le=200),
     current_user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    q = db.query(models.Job)
+    q = db.query(models.Job).options(selectinload(models.Job.skills))
 
     if location:
-        q = q.filter(models.Job.location == location)
+        q = q.filter(func.lower(models.Job.location) == location.strip().lower())
     if experience:
-        q = q.filter(models.Job.experience_level == experience)
+        q = q.filter(func.lower(models.Job.experience_level) == experience.strip().lower())
     if type:
-        q = q.filter(models.Job.job_type == type)
+        q = q.filter(func.lower(models.Job.job_type) == type.strip().lower())
     if skill:
-        q = q.join(models.Job.skills).filter(models.Skill.name == skill)
+        q = q.join(models.Job.skills).filter(func.lower(models.Skill.name) == skill.strip().lower())
 
-    jobs = q.all()
+    jobs = q.distinct().all()
 
     if query:
-        ql = query.lower()
-        jobs = [
-            j for j in jobs
-            if ql in j.title.lower()
-            or ql in j.company.lower()
-            or any(ql in s.name.lower() for s in j.skills)
-        ]
+        ql = query.strip().lower()
+        if ql:
+            jobs = [
+                j for j in jobs
+                if ql in j.title.lower()
+                or ql in j.company.lower()
+                or any(ql in s.name.lower() for s in j.skills)
+            ]
 
     profile = _get_or_create_profile(db, current_user)
     profile_skills = [s.name for s in profile.skills]
@@ -92,10 +97,10 @@ def list_jobs(
         results.sort(key=lambda j: j.match, reverse=True)
     elif sort == "recent":
         # posted_at desc == most recently posted first
-        id_order = {str(j.id): j.posted_at for j in jobs}
-        results.sort(key=lambda j: id_order[j.id], reverse=True)
+        id_order = {str(j.id): ensure_utc(j.posted_at) for j in jobs if j.posted_at}
+        results.sort(key=lambda j: id_order.get(j.id, utc_now()), reverse=True)
 
-    if limit:
+    if limit is not None:
         results = results[:limit]
 
     return results
@@ -103,7 +108,7 @@ def list_jobs(
 
 @router.get("/{job_id}", response_model=schemas.JobOut)
 def get_job(job_id: int, current_user: models.User = Depends(get_current_user), db: Session = Depends(get_db)):
-    job = db.query(models.Job).filter(models.Job.id == job_id).first()
+    job = db.query(models.Job).options(selectinload(models.Job.skills)).filter(models.Job.id == job_id).first()
     if not job:
         raise HTTPException(status_code=404, detail="Job not found.")
 
@@ -129,7 +134,14 @@ def apply_to_job(job_id: int, current_user: models.User = Depends(get_current_us
 
     db.add(models.JobApplication(user_id=current_user.id, job_id=job_id))
     db.add(models.ActivityLog(user_id=current_user.id, text=f"Applied to {job.title} at {job.company}"))
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        existing = db.query(models.JobApplication).filter(
+            models.JobApplication.user_id == current_user.id, models.JobApplication.job_id == job_id
+        ).first()
+        return schemas.ApplyResponse(success=True, status=existing.status if existing else "Applied")
     return schemas.ApplyResponse(success=True, status="Applied")
 
 
@@ -153,7 +165,10 @@ def save_job(job_id: int, current_user: models.User = Depends(get_current_user),
 
     db.add(models.SavedJob(user_id=current_user.id, job_id=job_id))
     db.add(models.ActivityLog(user_id=current_user.id, text=f"Saved {job.title} at {job.company}"))
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
     return schemas.SaveResponse(success=True, saved=True)
 
 
@@ -161,6 +176,10 @@ def save_job(job_id: int, current_user: models.User = Depends(get_current_user),
 def unsave_job(job_id: int, current_user: models.User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Explicit DELETE variant, provided alongside the toggle POST above
     for REST-conventional clients (the original spec listed both)."""
+    job = db.query(models.Job).filter(models.Job.id == job_id).first()
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found.")
+
     existing = db.query(models.SavedJob).filter(
         models.SavedJob.user_id == current_user.id, models.SavedJob.job_id == job_id
     ).first()

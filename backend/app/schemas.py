@@ -1,7 +1,6 @@
-import datetime
 from typing import Optional
 
-from pydantic import BaseModel, EmailStr, Field, ConfigDict
+from pydantic import BaseModel, EmailStr, Field, ConfigDict, field_validator
 
 
 # ---------------------------------------------------------------------
@@ -10,15 +9,40 @@ from pydantic import BaseModel, EmailStr, Field, ConfigDict
 class RegisterRequest(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     email: EmailStr
-    password: str = Field(min_length=8, max_length=128)
-    skills: list[str] = Field(default_factory=list)
+    password: str = Field(min_length=8, max_length=72)
+    skills: list[str] = Field(default_factory=list, max_length=50)
     targetRole: str = Field(min_length=1, max_length=120)
     experience: str = Field(min_length=1, max_length=30)
+
+    @field_validator("name", "targetRole", "experience")
+    @classmethod
+    def strip_non_empty(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Field cannot be empty or whitespace.")
+        return cleaned
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: EmailStr) -> str:
+        return str(value).strip().lower()
+
+    @field_validator("password")
+    @classmethod
+    def validate_password_bytes(cls, value: str) -> str:
+        if len(value.encode("utf-8")) > 72:
+            raise ValueError("Password must not exceed 72 UTF-8 bytes.")
+        return value
 
 
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: EmailStr) -> str:
+        return str(value).strip().lower()
 
 
 class Token(BaseModel):
@@ -39,34 +63,48 @@ class UserOut(BaseModel):
 # Profile
 # ---------------------------------------------------------------------
 class EducationItem(BaseModel):
-    degree: str
-    school: Optional[str] = ""
-    year: Optional[str] = ""
+    degree: str = Field(min_length=1, max_length=160)
+    school: Optional[str] = Field(default="", max_length=160)
+    year: Optional[str] = Field(default="", max_length=40)
 
 
 class ExperienceItem(BaseModel):
-    role: str
-    company: Optional[str] = ""
-    duration: Optional[str] = ""
+    role: str = Field(min_length=1, max_length=160)
+    company: Optional[str] = Field(default="", max_length=160)
+    duration: Optional[str] = Field(default="", max_length=60)
 
 
 class ProfileUpdate(BaseModel):
     """Matches the fields sent by updateProfile() across signup.html and
     profile.html. All fields optional since callers send partial updates."""
-    name: Optional[str] = None
+    name: Optional[str] = Field(default=None, min_length=1, max_length=120)
     email: Optional[EmailStr] = None
-    phone: Optional[str] = None
-    location: Optional[str] = None
-    bio: Optional[str] = None
-    targetRole: Optional[str] = None
-    experience: Optional[str] = None
-    preferredLocation: Optional[str] = None
-    jobTypePref: Optional[str] = None
-    skills: Optional[list[str]] = None
-    education: Optional[list[EducationItem]] = None
-    experienceHistory: Optional[list[ExperienceItem]] = None
-    profileCompletion: Optional[int] = None  # frontend computes this client-side today;
-    # backend recalculates authoritatively regardless of what's sent (see profile_service)
+    phone: Optional[str] = Field(default=None, max_length=30)
+    location: Optional[str] = Field(default=None, max_length=120)
+    bio: Optional[str] = Field(default=None, max_length=2000)
+    targetRole: Optional[str] = Field(default=None, max_length=120)
+    experience: Optional[str] = Field(default=None, max_length=30)
+    preferredLocation: Optional[str] = Field(default=None, max_length=120)
+    jobTypePref: Optional[str] = Field(default=None, max_length=30)
+    skills: Optional[list[str]] = Field(default=None, max_length=50)
+    education: Optional[list[EducationItem]] = Field(default=None, max_length=20)
+    experienceHistory: Optional[list[ExperienceItem]] = Field(default=None, max_length=30)
+    profileCompletion: Optional[int] = None  # backend recalculates authoritatively
+
+    @field_validator("name")
+    @classmethod
+    def strip_name(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Name cannot be empty or whitespace.")
+        return cleaned
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: Optional[EmailStr]) -> Optional[str]:
+        return str(value).strip().lower() if value is not None else None
 
 
 class ProfileOut(BaseModel):
@@ -117,6 +155,14 @@ class SaveResponse(BaseModel):
 # ---------------------------------------------------------------------
 # Resume
 # ---------------------------------------------------------------------
+class ResumeSummaryOut(BaseModel):
+    id: int
+    filename: str
+    fileType: str
+    sizeBytes: int
+    uploadedAt: str
+
+
 class ResumeAnalysisOut(BaseModel):
     score: int
     extractedSkills: list[str]
