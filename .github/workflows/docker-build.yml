@@ -1,0 +1,125 @@
+name: Docker Build & Verification
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - "docker-compose.yml"
+      - ".github/workflows/docker-build.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - "docker-compose.yml"
+      - ".github/workflows/docker-build.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build-backend:
+    name: Build Backend Image
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: hireiq_ci
+          POSTGRES_PASSWORD: ci-dummy-postgres-password
+          POSTGRES_DB: hireiq_ci
+        options: >-
+          --health-cmd "pg_isready -U hireiq_ci -d hireiq_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build backend Docker image (no publish)
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          push: false
+          load: true
+          tags: hireiq-backend:ci
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,scope=backend,mode=max
+
+      - name: Create explicit Docker network and verify PostgreSQL health
+        run: |
+          docker network create hireiq-ci
+          docker network connect --alias postgres hireiq-ci "${{ job.services.postgres.id }}"
+          for i in $(seq 1 20); do
+            if docker exec "${{ job.services.postgres.id }}" pg_isready -U hireiq_ci -d hireiq_ci; then
+              echo "PostgreSQL service is healthy and attached to hireiq-ci"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "PostgreSQL service failed readiness check"
+          exit 1
+
+      - name: Verify Alembic migrations, seed, and app startup on PostgreSQL 16
+        run: |
+          docker run --rm --network hireiq-ci \
+            -e ENVIRONMENT=production \
+            -e DATABASE_URL=postgresql://hireiq_ci:ci-dummy-postgres-password@postgres:5432/hireiq_ci \
+            -e SECRET_KEY=ci-verification-secret-key-at-least-32-chars \
+            -e CORS_ORIGINS=http://localhost:3000 \
+            -e UPLOAD_DIR=/tmp/ci_uploads \
+            hireiq-backend:ci \
+            sh -c "alembic upgrade head && alembic downgrade base && alembic upgrade head && python seed.py && python seed.py && python -c 'from sqlalchemy import text; from app.database import engine; from app.main import app; c=engine.connect(); c.execute(text(\"SELECT 1\")); c.close(); print(\"BACKEND_PG_OK\", len(app.routes))'"
+
+      - name: Cleanup explicit Docker network
+        if: always()
+        run: |
+          docker network disconnect -f hireiq-ci "${{ job.services.postgres.id }}" || true
+          docker network rm hireiq-ci || true
+
+  build-frontend:
+    name: Build Frontend Image
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build frontend Docker image (no publish)
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          push: false
+          load: true
+          tags: hireiq-frontend:ci
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,scope=frontend,mode=max
+
+      - name: Verify nginx config and bundled static files
+        run: |
+          docker run --rm \
+            --add-host backend:127.0.0.1 \
+            hireiq-frontend:ci \
+            sh -c "nginx -t && test -f /usr/share/nginx/html/index.html && ls -lh /usr/share/nginx/html/assets"
+
+  validate-compose:
+    name: Validate Docker Compose Config
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate docker-compose.yml syntax
+        env:
+          POSTGRES_PASSWORD: ci-dummy-not-a-real-secret
+          SECRET_KEY: ci-dummy-secret-key-at-least-32-characters-long
+        run: docker compose config --quiet
