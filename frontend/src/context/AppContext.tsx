@@ -115,13 +115,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [assessmentResults, setAssessmentResults] = useState<AssessmentResult[]>(initialAssessmentResults);
   const [latestAssessmentResultId, setLatestAssessmentResultId] = useState<string>('asm_301');
 
-  // Courses state
-  const [courses, setCourses] = useState<Course[]>(mockCourses);
+  // Courses state (progress derived dynamically from completedLessonIds)
+  const [rawCourses] = useState<Course[]>(mockCourses);
   const [enrolledCourseIds, setEnrolledCourseIds] = useState<string[]>(['crs_sys_design_99', 'crs_frontend_arch_88']);
   const [completedLessonIds, setCompletedLessonIds] = useState<string[]>(['les_101', 'les_102', 'les_fe_101']);
 
+  const courses: Course[] = rawCourses.map((course) => {
+    const lessons = course.modules.flatMap((m) => m.lessons);
+    if (lessons.length === 0) return { ...course, progressPercent: 0 };
+    const completedCount = lessons.filter((l) => completedLessonIds.includes(l.id)).length;
+    return {
+      ...course,
+      progressPercent: Math.round((completedCount / lessons.length) * 100),
+    };
+  });
+
   // Notes state
-  const [notes, setNotes] = useState<NoteTopic[]>(mockNotes);
+  const [notes] = useState<NoteTopic[]>(mockNotes);
   const [bookmarkedNoteIds, setBookmarkedNoteIds] = useState<string[]>(['note_raft_consensus', 'note_big_o_complexity']);
 
   // Listen for browser popstate
@@ -143,18 +153,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  // Parse path dynamic parameters
+  // Parse path dynamic parameters (strip query string, hash, and trailing slash)
+  const cleanPath = currentPath.split('?')[0].split('#')[0].replace(/\/$/, '') || '/';
   const routeParams: Record<string, string> = {};
-  if (currentPath.startsWith('/interview/result/')) {
-    routeParams.id = currentPath.replace('/interview/result/', '');
-  } else if (currentPath.startsWith('/assessment/result/')) {
-    routeParams.id = currentPath.replace('/assessment/result/', '');
-  } else if (currentPath.startsWith('/courses/')) {
-    const parts = currentPath.split('/');
+  if (cleanPath.startsWith('/interview/result/')) {
+    routeParams.id = cleanPath.replace('/interview/result/', '');
+  } else if (cleanPath.startsWith('/assessment/result/')) {
+    routeParams.id = cleanPath.replace('/assessment/result/', '');
+  } else if (cleanPath.startsWith('/courses/')) {
+    const parts = cleanPath.split('/');
     if (parts[2]) routeParams.courseId = parts[2];
     if (parts[3] === 'lesson' && parts[4]) routeParams.lessonId = parts[4];
-  } else if (currentPath.startsWith('/notes/')) {
-    routeParams.topicId = currentPath.replace('/notes/', '');
+  } else if (cleanPath.startsWith('/notes/')) {
+    routeParams.topicId = cleanPath.replace('/notes/', '');
   }
 
   const showToast = (message: string, type: 'success' | 'error' | 'info' = 'info') => {

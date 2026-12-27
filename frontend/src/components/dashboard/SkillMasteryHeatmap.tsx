@@ -13,6 +13,12 @@ import {
 } from 'recharts';
 import { Flame, Clock, Award, TrendingUp, Sparkles, Calendar, Layers } from 'lucide-react';
 
+// Deterministic pseudo-random helper so metrics stay stable across reloads
+function seededUnit(seed: number): number {
+  const x = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
+  return x - Math.floor(x);
+}
+
 // Generate 30 days of realistic study activity data leading up to Oct 13, 2026
 export const generate30DayData = () => {
   const data = [];
@@ -24,24 +30,25 @@ export const generate30DayData = () => {
     const dayOfMonth = d.getDate();
     const monthName = d.toLocaleString('en-US', { month: 'short' });
     const dayLabel = `${monthName} ${dayOfMonth}`;
+    const randA = seededUnit(i + 1);
+    const randB = seededUnit(i + 101);
 
     // Study hours variation (weekend surges, occasional rest days)
-    const dayOfWeek = d.getDay();
     let hours = 0;
     if (i === 0) hours = 2.5; // Today
     else if (i === 1) hours = 3.2; // Yesterday
     else if (i === 2) hours = 1.8;
     else if (i === 6 || i === 7 || i === 13 || i === 14 || i === 20 || i === 27) {
-      hours = +(1.2 + Math.random() * 2.4).toFixed(1); // Weekends
+      hours = +(1.2 + randA * 2.4).toFixed(1); // Weekends
     } else if (i === 10 || i === 21) {
       hours = 0.4; // Light recovery days
     } else {
-      hours = +(0.8 + Math.random() * 1.9).toFixed(1);
+      hours = +(0.8 + randA * 1.9).toFixed(1);
     }
 
     // Steady progression of mastery score from ~72% to ~88%
     const progressFactor = (30 - i) / 30;
-    const noise = (Math.random() - 0.5) * 3;
+    const noise = (randB - 0.5) * 3;
     const masteryScore = Math.min(95, Math.round(baseMastery + progressFactor * 17 + noise));
 
     let skillFocus = 'Distributed Systems';
@@ -117,6 +124,9 @@ export const SkillMasteryHeatmap: React.FC = () => {
   const avgHours = (Number(totalHours) / 30).toFixed(1);
   const activeDaysCount = data30Days.filter(d => d.hours > 0.5).length;
   const peakDay = data30Days.reduce((max, d) => (d.hours > max.hours ? d : max), data30Days[0]);
+  const startScore = data30Days[0].masteryScore;
+  const endScore = data30Days[data30Days.length - 1].masteryScore;
+  const masteryDelta = endScore - startScore;
 
   return (
     <div className="p-6 rounded-2xl bg-[#24151F]/50 border border-[#24151F] space-y-6 shadow-xl">
@@ -180,14 +190,16 @@ export const SkillMasteryHeatmap: React.FC = () => {
 
         <div className="p-3.5 rounded-xl bg-[#100D14] border border-[#24151F] space-y-1">
           <p className="text-[10px] text-[#F5F1F5]/50 uppercase tracking-wider font-mono">Mastery Surge</p>
-          <p className="text-xl font-bold font-mono text-gradient-warm tabular-nums">+16.4%</p>
-          <p className="text-[10px] text-[#F5F1F5]/40">71% → 87.5% score</p>
+          <p className="text-xl font-bold font-mono text-gradient-warm tabular-nums">
+            {masteryDelta >= 0 ? `+${masteryDelta}%` : `${masteryDelta}%`}
+          </p>
+          <p className="text-[10px] text-[#F5F1F5]/40">{startScore}% → {endScore}% score</p>
         </div>
 
         <div className="p-3.5 rounded-xl bg-[#100D14] border border-[#24151F] space-y-1">
           <p className="text-[10px] text-[#F5F1F5]/50 uppercase tracking-wider font-mono">Peak Session</p>
           <p className="text-xl font-bold font-mono text-[#F5F1F5] tabular-nums">{peakDay.hours} hrs</p>
-          <p className="text-[10px] text-[#F5F1F5]/40">{peakDay.dateStr} (Consensus focus)</p>
+          <p className="text-[10px] text-[#F5F1F5]/40">{peakDay.dateStr} ({peakDay.skillFocus})</p>
         </div>
       </div>
 

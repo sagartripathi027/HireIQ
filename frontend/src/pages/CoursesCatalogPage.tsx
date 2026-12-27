@@ -139,7 +139,10 @@ export const CoursesCatalogPage: React.FC = () => {
 
                   <div className="pt-1 flex justify-end">
                     <button
-                      onClick={() => navigate(`/courses/${course.id}/lesson/${course.modules[0].lessons[0].id}`)}
+                      onClick={() => {
+                        const firstLessonId = course.modules[0]?.lessons[0]?.id;
+                        navigate(firstLessonId ? `/courses/${course.id}/lesson/${firstLessonId}` : `/courses/${course.id}`);
+                      }}
                       className="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-[#100D14] glow-pink-orange hover:opacity-90 flex items-center gap-1.5"
                     >
                       <span>Resume Lesson</span>

@@ -32,14 +32,34 @@ export const InterviewSetupPage: React.FC = () => {
   const [micLevel, setMicLevel] = useState(65);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleResumeFile = (file: File | undefined) => {
+    if (!file) return;
+    const ext = file.name.split('.').pop()?.toLowerCase() || '';
+    if (!['pdf', 'doc', 'docx', 'txt'].includes(ext)) {
+      showToast('Please upload a PDF, DOC, DOCX, or TXT file.', 'error');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      showToast('Resume file must be 5MB or smaller.', 'error');
+      return;
+    }
+    setResumeFileName(file.name);
+    showToast(`Loaded resume: ${file.name}`, 'success');
+  };
 
   useEffect(() => {
-    // Simulated or real camera access
-    let interval: any;
+    let cancelled = false;
+    let interval: ReturnType<typeof setInterval> | undefined;
     if (cameraEnabled) {
       if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
         navigator.mediaDevices.getUserMedia({ video: true, audio: true })
           .then((stream) => {
+            if (cancelled) {
+              stream.getTracks().forEach(t => t.stop());
+              return;
+            }
             streamRef.current = stream;
             if (videoRef.current) {
               videoRef.current.srcObject = stream;
@@ -53,16 +73,16 @@ export const InterviewSetupPage: React.FC = () => {
       interval = setInterval(() => {
         setMicLevel(Math.floor(40 + Math.random() * 45));
       }, 250);
-    } else {
-      if (streamRef.current) {
-        streamRef.current.getTracks().forEach(t => t.stop());
-        streamRef.current = null;
-      }
+    } else if (streamRef.current) {
+      streamRef.current.getTracks().forEach(t => t.stop());
+      streamRef.current = null;
     }
     return () => {
+      cancelled = true;
       if (interval) clearInterval(interval);
       if (streamRef.current) {
         streamRef.current.getTracks().forEach(t => t.stop());
+        streamRef.current = null;
       }
     };
   }, [cameraEnabled]);
@@ -177,7 +197,8 @@ export const InterviewSetupPage: React.FC = () => {
                   <option value="Junior">Junior Engineer (0-2 yrs)</option>
                   <option value="Mid-Level">Mid-Level Engineer (3-5 yrs)</option>
                   <option value="Senior">Senior Engineer (5-8 yrs)</option>
-                  <option value="Lead">Lead / Staff Architect (8+ yrs)</option>
+                  <option value="Lead">Lead Engineer (8+ yrs)</option>
+                  <option value="Staff/Principal">Staff / Principal Architect (10+ yrs)</option>
                 </select>
               </div>
             </div>
@@ -192,7 +213,21 @@ export const InterviewSetupPage: React.FC = () => {
               <span className="text-[11px] text-[#FF8866] font-mono">Parsed & Ready</span>
             </div>
 
-            <div className="border-2 border-dashed border-[#24151F] hover:border-[#E879B9]/40 rounded-xl p-6 text-center bg-[#100D14]/60 transition-colors">
+            <div
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
+                e.preventDefault();
+                handleResumeFile(e.dataTransfer.files?.[0]);
+              }}
+              className="border-2 border-dashed border-[#24151F] hover:border-[#E879B9]/40 rounded-xl p-6 text-center bg-[#100D14]/60 transition-colors"
+            >
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".pdf,.doc,.docx,.txt"
+                className="hidden"
+                onChange={(e) => handleResumeFile(e.target.files?.[0])}
+              />
               <UploadCloud className="w-8 h-8 text-[#E879B9] mx-auto mb-2" />
               <p className="text-xs font-medium text-[#F5F1F5]">
                 {resumeFileName ? (
@@ -202,9 +237,16 @@ export const InterviewSetupPage: React.FC = () => {
                 )}
               </p>
               <p className="text-[11px] text-[#F5F1F5]/50 mt-1">
-                Parsed: 8 yrs experience, Go, TypeScript, Distributed Consensus, High Throughput
+                Supported formats: PDF, DOC, DOCX, TXT (max 5MB)
               </p>
-              <div className="mt-3 flex justify-center gap-2">
+              <div className="mt-3 flex flex-wrap justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="px-3 py-1.5 rounded-lg text-xs bg-[#E879B9]/20 border border-[#E879B9]/40 text-[#E879B9] hover:text-white transition-colors"
+                >
+                  Choose Resume File
+                </button>
                 <button
                   type="button"
                   onClick={() => setResumeFileName('Alex_Vance_Senior_Staff_Resume.pdf')}

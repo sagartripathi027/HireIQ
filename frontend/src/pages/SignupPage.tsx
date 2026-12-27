@@ -28,8 +28,12 @@ export const SignupPage: React.FC = () => {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!fullName || !email || !password) {
+    if (!fullName.trim() || !email.trim() || !password) {
       showToast('Please fill in all required fields.', 'error');
+      return;
+    }
+    if (password.length < 8) {
+      showToast('Password must be at least 8 characters long.', 'error');
       return;
     }
     if (password !== confirmPassword) {

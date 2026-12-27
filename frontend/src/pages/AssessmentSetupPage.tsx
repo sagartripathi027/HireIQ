@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
+import { sampleAssessmentsPool } from '../data/mockData';
 import { 
   CheckSquare, 
   Code2, 
@@ -13,7 +14,7 @@ import {
 } from 'lucide-react';
 
 export const AssessmentSetupPage: React.FC = () => {
-  const { assessmentConfig, setAssessmentConfig, navigate, showToast } = useApp();
+  const { interviewConfig, setAssessmentConfig, navigate, showToast } = useApp();
 
   const [assessmentType, setAssessmentType] = useState<'MCQ' | 'Coding' | 'System Scenario'>('MCQ');
   const [topic, setTopic] = useState('System Design & High Availability');
@@ -33,15 +34,16 @@ export const AssessmentSetupPage: React.FC = () => {
   ];
 
   const filteredTopics = topicsList.filter(t => t.toLowerCase().includes(searchTopic.toLowerCase()));
+  const availableQuestionCount = Math.min(questionCount, sampleAssessmentsPool.length);
 
   const handleStart = () => {
     setAssessmentConfig({
       type: assessmentType,
       topic,
       difficulty,
-      questionCount,
+      questionCount: availableQuestionCount,
       tailorToResume,
-      timeLimitMinutes: questionCount * 3
+      timeLimitMinutes: availableQuestionCount * 3
     });
     showToast(`Timed assessment initialized: ${topic}`, 'success');
     navigate('/assessment/test');
@@ -208,7 +210,7 @@ export const AssessmentSetupPage: React.FC = () => {
             <div className="space-y-0.5">
               <p className="text-xs font-semibold text-[#F5F1F5]">Tailor to Uploaded Resume</p>
               <p className="text-[11px] text-[#F5F1F5]/50">
-                Pulls real architectural projects from Alex_Vance_Senior_Staff_Resume.pdf
+                Pulls real architectural projects from {interviewConfig.resumeFileName || 'your uploaded resume'}
               </p>
             </div>
             <input
@@ -235,7 +237,7 @@ export const AssessmentSetupPage: React.FC = () => {
                 <Clock className="w-3.5 h-3.5 text-[#FF8866]" />
                 <span>Total Time Allotted:</span>
               </span>
-              <span className="font-mono font-bold text-[#FF8866]">{questionCount * 3} minutes</span>
+              <span className="font-mono font-bold text-[#FF8866]">{availableQuestionCount * 3} minutes</span>
             </div>
             <div className="flex items-center justify-between">
               <span className="text-[#F5F1F5]/60 flex items-center gap-2">

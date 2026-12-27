@@ -160,7 +160,12 @@ export const AssessmentResultPage: React.FC = () => {
                 {q.options && (
                   <div className="text-xs space-y-1.5 pt-1">
                     <p className="text-[#F5F1F5]/60">
-                      Your Choice: <span className="font-semibold text-white">{q.options[Number(q.userAnswer ?? 0)]}</span>
+                      Your Choice:{' '}
+                      {typeof q.userAnswer === 'number' && q.options[q.userAnswer] !== undefined ? (
+                        <span className="font-semibold text-white">{q.options[q.userAnswer]}</span>
+                      ) : (
+                        <span className="font-semibold text-[#FF8866]">Not answered (Skipped)</span>
+                      )}
                     </p>
                     {q.correctOptionIndex !== undefined && (
                       <p className="text-emerald-400">

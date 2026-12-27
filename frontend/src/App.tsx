@@ -29,8 +29,9 @@ import { NotesViewerPage } from './pages/NotesViewerPage';
 function RouterView() {
   const { currentPath } = useApp();
 
-  // Normalize path without trailing slash
-  const path = currentPath === '/' ? '/' : currentPath.replace(/\/$/, '');
+  // Normalize path without query string, hash, or trailing slash
+  const cleanPath = currentPath.split('?')[0].split('#')[0];
+  const path = cleanPath === '/' ? '/' : cleanPath.replace(/\/$/, '');
 
   // Routes
   if (path === '/' || path === '') return <LandingPage />;
@@ -63,13 +64,15 @@ function RouterView() {
 
 function MainLayout() {
   const { currentPath } = useApp();
+  const cleanPath = currentPath.split('?')[0].split('#')[0];
+  const path = cleanPath === '/' ? '/' : cleanPath.replace(/\/$/, '');
 
   // Determine whether to display global Navbar & Footer
-  const isImmersiveRoom = currentPath === '/interview/room' || 
-                          currentPath.includes('/lesson/') || 
-                          currentPath === '/assessment/test';
+  const isImmersiveRoom = path === '/interview/room' ||
+                          path.includes('/lesson/') ||
+                          path === '/assessment/test';
   
-  const isAuthPage = currentPath === '/login' || currentPath === '/signup';
+  const isAuthPage = path === '/login' || path === '/signup';
 
   return (
     <div className="min-h-screen bg-[#100D14] flex flex-col justify-between selection:bg-[#E879B9]/30 selection:text-[#FF8866]">

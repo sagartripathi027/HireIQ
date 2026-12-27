@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useApp } from '../context/AppContext';
 import { InterviewQuestion, InterviewResult } from '../types';
+import heroAiAvatar from '../assets/images/hero_ai_avatar_1791911819065.jpg';
 import { 
   Mic, 
   MicOff, 
@@ -55,7 +56,9 @@ export const InterviewRoomPage: React.FC = () => {
   const [candidateAnswers, setCandidateAnswers] = useState<Record<number, string>>({});
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
   const recognitionRef = useRef<any>(null);
+  const finalTranscriptRef = useRef<string>('');
 
   const currentQ = interviewQuestionsPool[currentQuestionIndex] || interviewQuestionsPool[0];
 
@@ -74,26 +77,48 @@ export const InterviewRoomPage: React.FC = () => {
     return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
   };
 
-  // Webcam stream
+  // Webcam stream (with race-safe cleanup so camera never stays stuck on)
   useEffect(() => {
+    let cancelled = false;
     if (cameraActive) {
       if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
         navigator.mediaDevices.getUserMedia({ video: true, audio: false })
           .then((stream) => {
+            if (cancelled) {
+              stream.getTracks().forEach(t => t.stop());
+              return;
+            }
+            streamRef.current = stream;
             if (videoRef.current) {
               videoRef.current.srcObject = stream;
             }
           })
           .catch(() => {});
       }
-    } else {
-      if (videoRef.current && videoRef.current.srcObject) {
-        const stream = videoRef.current.srcObject as MediaStream;
-        stream.getTracks().forEach(t => t.stop());
+    } else if (streamRef.current) {
+      streamRef.current.getTracks().forEach(t => t.stop());
+      streamRef.current = null;
+      if (videoRef.current) {
         videoRef.current.srcObject = null;
       }
     }
+    return () => {
+      cancelled = true;
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach(t => t.stop());
+        streamRef.current = null;
+      }
+    };
   }, [cameraActive]);
+
+  // Cancel speech synthesis on unmount
+  useEffect(() => {
+    return () => {
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, []);
 
   // Text to Speech for Question
   const speakQuestion = (text: string) => {
@@ -127,13 +152,17 @@ export const InterviewRoomPage: React.FC = () => {
         recognition.lang = 'en-US';
 
         recognition.onresult = (event: any) => {
-          let currentSpeech = '';
+          let interimSpeech = '';
           for (let i = event.resultIndex; i < event.results.length; ++i) {
-            currentSpeech += event.results[i][0].transcript;
+            const chunk = event.results[i][0].transcript;
+            if (event.results[i].isFinal) {
+              finalTranscriptRef.current = `${finalTranscriptRef.current} ${chunk}`.trim();
+            } else {
+              interimSpeech += chunk;
+            }
           }
-          if (currentSpeech) {
-            setTranscript(prev => (prev ? `${prev} ${currentSpeech}` : currentSpeech));
-          }
+          const combined = `${finalTranscriptRef.current} ${interimSpeech}`.trim();
+          setTranscript(combined);
         };
 
         if (isRecording) {
@@ -159,6 +188,7 @@ export const InterviewRoomPage: React.FC = () => {
     setTimeout(() => {
       if (currentQuestionIndex < interviewQuestionsPool.length - 1) {
         setCurrentQuestionIndex(prev => prev + 1);
+        finalTranscriptRef.current = '';
         setTranscript('');
         showToast('Answer recorded. Advancing to next evaluation round.', 'success');
       } else {
@@ -170,6 +200,7 @@ export const InterviewRoomPage: React.FC = () => {
   const handleSkipQuestion = () => {
     if (currentQuestionIndex < interviewQuestionsPool.length - 1) {
       setCurrentQuestionIndex(prev => prev + 1);
+      finalTranscriptRef.current = '';
       setTranscript('');
     } else {
       finishInterview();
@@ -180,11 +211,16 @@ export const InterviewRoomPage: React.FC = () => {
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
     }
+    const todayLabel = new Date().toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    });
 
     const newResult: InterviewResult = {
       id: `int_${Math.floor(1000 + Math.random() * 9000)}`,
       role: interviewConfig.role,
-      date: 'Today, Oct 13, 2026',
+      date: `Today, ${todayLabel}`,
       overallScore: 89,
       recommendation: 'Ready',
       pillars: {
@@ -221,7 +257,7 @@ export const InterviewRoomPage: React.FC = () => {
       <header className="px-6 py-4 bg-[#24151F]/70 border-b border-[#24151F] flex items-center justify-between gap-4">
         <div className="flex items-center gap-4">
           <div className="w-8 h-8 rounded-lg glow-pink-orange flex items-center justify-center font-bold text-[#100D14] text-xs">
-            K
+            H
           </div>
           <div>
             <h2 className="text-sm font-bold text-[#F5F1F5] truncate">{interviewConfig.role}</h2>
@@ -275,7 +311,7 @@ export const InterviewRoomPage: React.FC = () => {
           {/* AI Avatar Canvas / High-Res Octane Render */}
           <div className="relative my-4 aspect-square max-h-[380px] mx-auto w-full rounded-2xl overflow-hidden bg-[#100D14] flex items-center justify-center border border-[#E879B9]/20 shadow-2xl">
             <img
-              src="/src/assets/images/hero_ai_avatar_1791911819065.jpg"
+              src={heroAiAvatar}
               alt="AI Interviewer Avatar"
               referrerPolicy="no-referrer"
               className={`w-full h-full object-cover transition-transform duration-700 ${
@@ -416,7 +452,10 @@ export const InterviewRoomPage: React.FC = () => {
             <textarea
               rows={2}
               value={transcript}
-              onChange={(e) => setTranscript(e.target.value)}
+              onChange={(e) => {
+                finalTranscriptRef.current = e.target.value;
+                setTranscript(e.target.value);
+              }}
               placeholder="Speak out loud, or type your technical response here if microphone access is unavailable..."
               className="w-full bg-transparent text-xs text-[#F5F1F5] placeholder:text-[#F5F1F5]/30 outline-none resize-none font-sans"
             />

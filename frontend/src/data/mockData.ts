@@ -1,4 +1,7 @@
 import { User, Course, NoteTopic, InterviewResult, AssessmentResult } from '../types';
+import courseSystemDesignImg from '../assets/images/course_system_design_1791911819427.jpg';
+import courseFrontendArchImg from '../assets/images/course_frontend_architecture_1791911819493.jpg';
+import notesAlgorithmsBgImg from '../assets/images/notes_algorithms_bg_1791911820410.jpg';
 
 export const currentUser: User = {
   id: 'usr_98124',
@@ -150,7 +153,7 @@ export const mockCourses: Course[] = [
     rating: 4.96,
     enrolledStudents: 14200,
     durationHours: 18.5,
-    thumbnail: '/src/assets/images/course_system_design_1791911819427.jpg',
+    thumbnail: courseSystemDesignImg,
     progressPercent: 65,
     lastUpdated: 'October 2026',
     learningOutcomes: [
@@ -268,7 +271,7 @@ export const mockCourses: Course[] = [
     rating: 4.98,
     enrolledStudents: 19800,
     durationHours: 14.0,
-    thumbnail: '/src/assets/images/course_frontend_architecture_1791911819493.jpg',
+    thumbnail: courseFrontendArchImg,
     progressPercent: 30,
     lastUpdated: 'September 2026',
     learningOutcomes: [
@@ -327,7 +330,7 @@ export const mockCourses: Course[] = [
     rating: 4.94,
     enrolledStudents: 9100,
     durationHours: 16.0,
-    thumbnail: '/src/assets/images/notes_algorithms_bg_1791911820410.jpg',
+    thumbnail: notesAlgorithmsBgImg,
     progressPercent: 10,
     lastUpdated: 'October 2026',
     learningOutcomes: [

@@ -52,10 +52,16 @@ export const LessonPlayerPage: React.FC = () => {
   const isCompleted = completedLessonIds.includes(activeLesson.id);
 
   const handleCopy = (code: string) => {
-    navigator.clipboard.writeText(code);
-    setCopiedCode(true);
-    showToast('Code copied to clipboard!', 'success');
-    setTimeout(() => setCopiedCode(false), 2000);
+    navigator.clipboard
+      .writeText(code)
+      .then(() => {
+        setCopiedCode(true);
+        showToast('Code copied to clipboard!', 'success');
+        setTimeout(() => setCopiedCode(false), 2000);
+      })
+      .catch(() => {
+        showToast('Could not copy automatically. Please copy manually.', 'error');
+      });
   };
 
   const handlePostQuestion = (e: React.FormEvent) => {

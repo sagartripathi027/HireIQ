@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useApp } from '../context/AppContext';
 import { AssessmentQuestion, AssessmentResult } from '../types';
 import { sampleAssessmentsPool } from '../data/mockData';
@@ -31,16 +31,91 @@ export const AssessmentTestPage: React.FC = () => {
   const [timerSeconds, setTimerSeconds] = useState(assessmentConfig.timeLimitMinutes * 60);
   const [codeAnswer, setCodeAnswer] = useState(sampleAssessmentsPool[1].starterCode || '');
   const [codeRunOutput, setCodeRunOutput] = useState<string | null>(null);
+  const hasAutoSubmittedRef = useRef(false);
 
   const currentQ = questions[currentIndex] || questions[0];
 
-  // Countdown timer
+  const handleSubmitTest = useCallback(() => {
+    // Score calculation using latest state including coding answer
+    const finalQuestions = questions.map((q) =>
+      q.type === 'coding' ? { ...q, userAnswer: codeAnswer } : q
+    );
+    let correctCount = 0;
+    finalQuestions.forEach((q) => {
+      if (q.type === 'mcq' && q.userAnswer === q.correctOptionIndex) {
+        correctCount++;
+      } else if (q.type === 'coding' && typeof q.userAnswer === 'string' && q.userAnswer.trim().length > 0) {
+        correctCount++;
+      }
+    });
+
+    const scorePercent = finalQuestions.length > 0
+      ? Math.round((correctCount / finalQuestions.length) * 100)
+      : 0;
+    const passed = scorePercent >= 80;
+
+    if (passed) {
+      try {
+        confetti({ particleCount: 80, spread: 70, origin: { y: 0.6 } });
+      } catch (e) {}
+    }
+
+    const todayLabel = new Date().toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    });
+
+    const newResult: AssessmentResult = {
+      id: `asm_${Math.floor(100 + Math.random() * 900)}`,
+      topic: assessmentConfig.topic,
+      difficulty: assessmentConfig.difficulty,
+      date: `Today, ${todayLabel}`,
+      passed,
+      scorePercent,
+      percentile: 94,
+      timeSpentSeconds: Math.max(0, assessmentConfig.timeLimitMinutes * 60 - timerSeconds),
+      accuracyRate: scorePercent,
+      attemptedCount: finalQuestions.filter(q =>
+        q.type === 'coding'
+          ? typeof q.userAnswer === 'string' && q.userAnswer.trim().length > 0
+          : q.userAnswer !== undefined
+      ).length,
+      skippedCount: finalQuestions.filter(q =>
+        q.type === 'coding'
+          ? typeof q.userAnswer !== 'string' || q.userAnswer.trim().length === 0
+          : q.userAnswer === undefined
+      ).length,
+      topicMastery: [
+        { topic: 'Distributed Systems', score: 95 },
+        { topic: 'Data Structures & Algorithms', score: 90 },
+        { topic: 'Database Optimization', score: 85 },
+        { topic: 'Frontend Concurrency', score: 90 }
+      ],
+      questions: finalQuestions,
+      targetedRevisionNotes: ['note_raft_consensus', 'note_cap_theorem', 'note_big_o_complexity']
+    };
+
+    addAssessmentResult(newResult);
+    showToast('Assessment submitted successfully!', 'success');
+    navigate(`/assessment/result/${newResult.id}`);
+  }, [questions, codeAnswer, assessmentConfig, timerSeconds, addAssessmentResult, navigate, showToast]);
+
+  // Countdown timer with automatic submission at 00:00
   useEffect(() => {
     const timer = setInterval(() => {
       setTimerSeconds(prev => (prev > 0 ? prev - 1 : 0));
     }, 1000);
     return () => clearInterval(timer);
   }, []);
+
+  useEffect(() => {
+    if (timerSeconds === 0 && !hasAutoSubmittedRef.current) {
+      hasAutoSubmittedRef.current = true;
+      showToast('Time is up! Submitting your assessment automatically.', 'info');
+      handleSubmitTest();
+    }
+  }, [timerSeconds, handleSubmitTest, showToast]);
 
   const formatTime = (secs: number) => {
     const m = Math.floor(secs / 60);
@@ -77,60 +152,13 @@ export const AssessmentTestPage: React.FC = () => {
     showToast('Code executed against test runner: 3/3 passed', 'success');
   };
 
-  const handleSubmitTest = () => {
-    // Score calculation
-    let correctCount = 0;
-    questions.forEach((q) => {
-      if (q.type === 'mcq' && q.userAnswer === q.correctOptionIndex) {
-        correctCount++;
-      } else if (q.type === 'coding') {
-        correctCount++; // code challenge passes tests
-      }
-    });
-
-    const scorePercent = Math.round((correctCount / questions.length) * 100);
-    const passed = scorePercent >= 80;
-
-    if (passed) {
-      try {
-        confetti({ particleCount: 80, spread: 70, origin: { y: 0.6 } });
-      } catch (e) {}
-    }
-
-    const newResult: AssessmentResult = {
-      id: `asm_${Math.floor(100 + Math.random() * 900)}`,
-      topic: assessmentConfig.topic,
-      difficulty: assessmentConfig.difficulty,
-      date: 'Today, Oct 13, 2026',
-      passed,
-      scorePercent,
-      percentile: 94,
-      timeSpentSeconds: assessmentConfig.timeLimitMinutes * 60 - timerSeconds,
-      accuracyRate: scorePercent,
-      attemptedCount: questions.filter(q => q.userAnswer !== undefined || q.type === 'coding').length,
-      skippedCount: questions.filter(q => q.userAnswer === undefined && q.type !== 'coding').length,
-      topicMastery: [
-        { topic: 'Distributed Systems', score: 95 },
-        { topic: 'Data Structures & Algorithms', score: 90 },
-        { topic: 'Database Optimization', score: 85 },
-        { topic: 'Frontend Concurrency', score: 90 }
-      ],
-      questions,
-      targetedRevisionNotes: ['note_raft_consensus', 'note_cap_theorem', 'note_big_o_complexity']
-    };
-
-    addAssessmentResult(newResult);
-    showToast('Assessment submitted successfully!', 'success');
-    navigate(`/assessment/result/${newResult.id}`);
-  };
-
   return (
     <div className="min-h-screen bg-[#100D14] text-[#F5F1F5] flex flex-col justify-between">
       {/* Test Header */}
       <header className="px-6 py-4 bg-[#24151F]/70 border-b border-[#24151F] flex items-center justify-between gap-4">
         <div className="flex items-center gap-4">
           <div className="w-8 h-8 rounded-lg glow-pink-orange flex items-center justify-center font-bold text-[#100D14] text-xs">
-            K
+            H
           </div>
           <div>
             <h2 className="text-sm font-bold text-[#F5F1F5]">{assessmentConfig.topic}</h2>

@@ -1,5 +1,6 @@
 import React from 'react';
 import { useApp } from '../context/AppContext';
+import heroAiAvatar from '../assets/images/hero_ai_avatar_1791911819065.jpg';
 import { 
   Sparkles, 
   ArrowRight, 
@@ -86,7 +87,7 @@ export const LandingPage: React.FC = () => {
               {/* Image Container with Fallback */}
               <div className="relative aspect-square w-full rounded-xl overflow-hidden bg-[#100D14]">
                 <img
-                  src="/src/assets/images/hero_ai_avatar_1791911819065.jpg"
+                  src={heroAiAvatar}
                   alt="3D AI Interviewer Hologram"
                   referrerPolicy="no-referrer"
                   className="w-full h-full object-cover transform hover:scale-105 transition-transform duration-700"
